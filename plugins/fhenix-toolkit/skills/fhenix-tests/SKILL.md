@@ -1,6 +1,6 @@
 ---
 name: fhenix-tests
-description: Use when writing or extending tests for confidential CoFHE code — Foundry mocks, Hardhat plugin, encrypted input fixtures, SDK decrypt flows (decryptForView and decryptForTx) in tests. Activates on .test.ts / .t.sol files importing FHE.sol, @cofhe/sdk, @cofhe/hardhat-plugin, or @fhenixprotocol/cofhe-mock-contracts; on files under tests/contracts/; or on prompts like "test this confidential contract."
+description: Use when writing or extending tests for confidential CoFHE code — Foundry mocks, Hardhat plugin, encrypted input fixtures, SDK decrypt flows (decryptForView and decryptForTx) in tests. Activates on .test.ts / .t.sol files importing FHE.sol, @cofhe/sdk, @cofhe/hardhat-plugin, @cofhe/foundry-plugin, or @cofhe/mock-contracts; on files under tests/contracts/; or on prompts like "test this confidential contract."
 ---
 
 # fhenix-tests — test confidential CoFHE contracts and dApps
@@ -11,7 +11,7 @@ You activate when the user is writing tests that exercise Fhenix-encrypted code:
 
 | Choice | Use when |
 |---|---|
-| **Foundry mocks** (`cofhe-mock-contracts`) | Pure-Solidity testing; fast iteration; no Node.js dependency; testing branchless logic, `select`/`allowThis` paths, encrypted state transitions. |
+| **Foundry plugin / mocks** (`@cofhe/foundry-plugin` + `@cofhe/mock-contracts`) | Pure-Solidity testing; fast iteration; no Node.js dependency; testing branchless logic, `select`/`allowThis` paths, encrypted state transitions. |
 | **Hardhat plugin** (`@cofhe/hardhat-plugin`) | End-to-end with the SDK; tests the encrypt→tx→decrypt loop; tests frontend integration; covers the on-chain + off-chain split. |
 
 You can use both in one project — Foundry for unit-level Solidity logic, Hardhat for E2E flows.
@@ -30,7 +30,7 @@ Decision tree: `references/decision-trees.md`.
 
 5. **Test both arms of `FHE.select`.** Even when the encrypted condition picks one arm at runtime, both must be valid expressions. Force both branches in tests by varying inputs.
 
-6. **Verify on-chain + off-chain pairing.** E2E tests must exercise the decrypt-flow pairing matrix (`allowPublic` ↔ `withoutPermit`, etc.). A test that uses one without the other is testing a non-existent code path.
+6. **Verify on-chain + off-chain pairing.** E2E tests must exercise the decrypt-flow pairing matrix (`allowPublic` ↔ `withoutACP`, `allow(ct, user)` ↔ `withACP`). A test that uses one without the other is testing a non-existent code path.
 
 Full rule list: `references/hard-rules.md`.
 
@@ -87,10 +87,13 @@ Details: `concepts/hardhat-plugin-setup.md`.
 
 E2E tests must exercise the on-chain `allow*` plus the SDK decrypt plus on-chain verify, in that order:
 
-```
-// Encrypt input, submit
-const [encInput] = await client.encryptInputs([Encryptable.uint64(42n)]).execute();
-await contract.submit(encInput);
+```typescript
+// Encrypt input bound to the consuming contract, submit (hash, proof)
+const [hash, proof] = await client
+  .encryptInputs([Encryptable.uint64(42n)])
+  .setConsumingContract(await contract.getAddress())
+  .execute();
+await contract.submit(hash, proof);
 
 // Trigger reveal (contract calls FHE.allowPublic inside)
 await contract.requestSettlement();
@@ -98,7 +101,7 @@ const ctHash = await contract.publicHandle();
 
 // Client decrypts via SDK
 const { decryptedValue, signature } = await client
-  .decryptForTx(ctHash).withoutPermit().execute();
+  .decryptForTx(ctHash).withoutACP().execute();
 
 // Settle by calling back with the proven plaintext
 await contract.finalizeWith(decryptedValue, signature);
@@ -111,9 +114,9 @@ Pattern: `concepts/testing-decrypt-flows.md`.
 
 - `foundry-mocks-setup.md` — installing and using `cofhe-mock-contracts`.
 - `hardhat-plugin-setup.md` — installing and using `@cofhe/hardhat-plugin`, MOCK vs TESTNET mode.
-- `testing-encrypted-input.md` — building `InEuintXX` test fixtures off-chain.
+- `testing-encrypted-input.md` — building `externalEuintXX` + batch `proof` test fixtures off-chain and in Foundry.
 - `testing-decrypt-flows.md` — testing SDK `decryptForView` / `decryptForTx` round-trips and on-chain verify.
-- `testing-multi-permit.md` — multiple permits / sharing permits / cross-user flows.
+- `testing-multi-permit.md` — multiple ACPs / sharing ACPs / cross-user flows.
 - `mock-vs-prod-divergence.md` — what mocks differ on (gas, latency, randomness).
 
 ## Looking up

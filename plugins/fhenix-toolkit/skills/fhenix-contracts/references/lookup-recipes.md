@@ -84,5 +84,7 @@ These appear in older blog posts and docs but are **removed** from current `FHE.
 
 - `FHE.decrypt(ct)` — the legacy synchronous-decrypt initiator. Current flow is off-chain `decryptForTx(...).execute()` + on-chain `FHE.verifyDecryptResult(...)`.
 - `FHE.getDecryptResultSafe(ct)` — the polling pair to the legacy initiator. No longer needed; `decryptForTx().execute()` awaits to completion.
+- `InEbool` / `InEuint8`..`InEuint128` / `InEaddress` structs and `FHE.asEuintXX(InEuintXX)` — removed in `@fhenixprotocol/cofhe-contracts` 0.2.0 / 1.0.0. Current flow uses `externalEuintXX` handles plus a shared batch `bytes proof` (`FHE.asEuintXX(hash, proof)` or `FHE.asEuintXXs(hashes, proof)`).
+- `TASK_MANAGER_ADDRESS` — removed in `@fhenixprotocol/cofhe-contracts` 0.4.0 / 1.0.0 in favor of `CoFHEAddressBook` (`COFHE_ADDRESS_BOOK` + `TASK_MANAGER_ID`).
 
-If you see either symbol in a fetched doc or example, switch to the current pattern (`allowPublic` / `allow(ct, user)` on-chain, `decryptForTx` / `decryptForView` off-chain). See `concepts/encrypted-input.md` and the SDK skill (`fhenix-sdk/references/concepts/decrypt-view-vs-tx.md`) for the canonical shape.
+If you see any of these in a fetched doc or example, switch to the current pattern (`externalEuintXX` + `bytes proof` for inputs; `allowPublic` / `allow(ct, user)` on-chain + `decryptForTx` / `decryptForView` off-chain). See `concepts/encrypted-input.md` and the SDK skill (`fhenix-sdk/references/concepts/decrypt-view-vs-tx.md`) for the canonical shape.

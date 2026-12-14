@@ -5,10 +5,10 @@
 A failing decrypt almost always falls into one of three buckets:
 
 1. **ACL mismatch** — the contract never `FHE.allow`'d the issuer for this handle, or the on-chain `allow*` doesn't match the SDK call's pairing.
-2. **Permit problem** — wrong issuer, expired, missing, stuck-bad.
-3. **Transient network state** — coprocessor lag, threshold network busy, RPC flake.
+2. **ACP problem** — wrong issuer, expired, revoked, out of scope, missing, or stuck-bad.
+3. **Transient network state** — coprocessor lag (`CtNotFound`), threshold network busy, RPC flake.
 
-This file is the diagnostic playbook. Work top-down: log state, query the on-chain ACL directly, then layer retries.
+This file is the diagnostic playbook. Work top-down: log state, check ACP status and the on-chain ACL directly, then layer retries.
 
 ## Step 1 — log the client state
 
@@ -17,25 +17,28 @@ const snap = cofheClient.getSnapshot();
 console.log('account (ACL key):       ', snap.account);
 console.log('walletClient.account:    ', snap.walletClient?.account);
 console.log('chainId:                 ', snap.chainId);
-console.log('active permit hash:      ', cofheClient.permits.getActivePermitHash());
-console.log('active permit:           ', cofheClient.permits.getActivePermit());
+console.log('active ACP hash:         ', cofheClient.acp.getActiveACPHash());
+console.log('active ACP:              ', cofheClient.acp.getActiveACP());
 console.log('handle being decrypted:  ', handle.toString());
 console.log('utype passed to SDK:     ', utype);
 ```
 
 What to look for:
-- `snap.account` should equal the permit's `issuer`. Mismatch → see `concepts/permit-issuer-gotcha.md`.
+- `snap.account` should equal the ACP's `issuer`. Mismatch → see `concepts/permit-issuer-gotcha.md`.
 - `snap.walletClient?.account` should equal `snap.account`. Mismatch → wallet client wasn't reconnected after a signer-mode change.
 - `chainId` should match the chain where the handle was created. Cross-chain handles aren't valid.
 
-## Step 2 — query the on-chain ACL directly
+## Step 2 — query ACP status and the on-chain ACL directly
 
-The threshold network rejects without telling you *why*. The most common silent failure is a missing on-chain `FHE.allow(ct, user)`. Verify by reading the ACL contract:
+The SDK (`@cofhe/sdk` ≥ 0.8) exposes `client.acp.checkAccess(acp, handle)` which returns an on-chain status (`valid`, `expired`, `revoked`, `allowed`, `out-of-scope`, `issuer-not-allowed`, or invalid signature) without reverting. You can also query the ACL contract directly after resolving the TaskManager via `getTaskManagerAddress(publicClient)` (note: `TASK_MANAGER_ADDRESS` was removed in `0.8.0`):
 
 ```typescript
-// 1. Find the ACL contract address from the TaskManager
+import { getTaskManagerAddress } from '@cofhe/sdk';
+
+// 1. Resolve the TaskManager from CoFHEAddressBook, then read its ACL address
+const taskManagerAddress = await getTaskManagerAddress(publicClient);
 const acl = await publicClient.readContract({
-  address: TASK_MANAGER_ADDRESS,
+  address: taskManagerAddress,
   abi: [{
     name: 'acl', type: 'function', inputs: [],
     outputs: [{ type: 'address' }], stateMutability: 'view',
@@ -56,7 +59,7 @@ const isAllowed = await publicClient.readContract({
     stateMutability: 'view',
   }],
   functionName: 'isAllowed',
-  args: [BigInt(handle), permit.issuer],
+  args: [BigInt(handle), acp.issuer],
 });
 
 console.log('on-chain isAllowed:', isAllowed);
@@ -64,17 +67,17 @@ console.log('on-chain isAllowed:', isAllowed);
 
 If `isAllowed` is `false`, decryption will fail no matter what the signature says — the contract that created the handle never granted the issuer access. The on-chain side needs `FHE.allow(ct, issuer)`. See the fhenix-contracts skill — specifically `fhenix-contracts/references/concepts/allow-cascade.md` for the per-op rule and `fhenix-contracts/references/concepts/handle-lifecycle-backfill.md` for the multi-write-path case.
 
-Don't hardcode `TASK_MANAGER_ADDRESS` — read it from `@cofhe/sdk/chains` or the user's contract config; it varies per chain.
+Never hardcode `TASK_MANAGER_ADDRESS` (removed in `@cofhe/sdk` 0.8.0) — always resolve via `getTaskManagerAddress(publicClient)` (or `useCofheTaskManagerAddress()` in `@cofhe/react`).
 
 ## Step 3 — verify the pairing
 
 | Off-chain call | Required on-chain `allow*` |
 |---|---|
-| `decryptForView(...).execute()` | `FHE.allow(ct, user)` + valid permit |
-| `decryptForTx(...).withPermit().execute()` | `FHE.allow(ct, user)` |
-| `decryptForTx(...).withoutPermit().execute()` | `FHE.allowPublic(ct)` |
+| `decryptForView(...).withACP().execute()` | `FHE.allow(ct, user)` + valid ACP |
+| `decryptForTx(...).withACP().execute()` | `FHE.allow(ct, user)` |
+| `decryptForTx(...).withoutACP().execute()` | `FHE.allowPublic(ct)` |
 
-Mismatched pairing produces the same opaque rejection as a missing ACL row. See `concepts/decrypt-view-vs-tx.md`.
+Mismatched pairing produces a threshold-network rejection (`ACPDenied` / `NotPubliclyAllowed`). See `concepts/decrypt-view-vs-tx.md`.
 
 ## Step 4 — retry on transient failures
 
@@ -88,10 +91,10 @@ async function decryptWithRetry<T>(
 ): Promise<T> {
   for (let i = 0; i < maxRetries; i++) {
     try {
-      await ensurePermit();
+      await ensureACP();
       const { decryptedValue } = await cofheClient
         .decryptForView(handle, type)
-        .withPermit()
+        .withACP()
         .execute();
       if (decryptedValue !== undefined) return decryptedValue as T;
     } catch (err) {
@@ -119,13 +122,13 @@ if (cache && cache.handle === currentHandle.toString()) {
   setValue(BigInt(cache.value));
 } else {
   // Stale — re-decrypt
-  await ensurePermit();
-  const value = await cofheClient
+  await ensureACP();
+  const { decryptedValue } = await cofheClient
     .decryptForView(currentHandle, FheTypes.Uint64)
-    .withPermit()
+    .withACP()
     .execute();
-  writeCache(userKey, contractAddress, recordId, currentHandle, value);
-  setValue(value as bigint);
+  writeCache(userKey, contractAddress, recordId, currentHandle, decryptedValue);
+  setValue(decryptedValue as bigint);
 }
 ```
 
@@ -135,17 +138,18 @@ Pair this with a contract event subscription. Events that mutate stored encrypte
 
 | Symptom | First check |
 |---|---|
-| "Invalid issuer signature" | `concepts/permit-issuer-gotcha.md` — issuer ≠ signer |
-| "Decryption failed" / opaque reject, fresh decrypt | On-chain `isAllowed` for the issuer (this file, Step 2) |
-| "Decryption failed" / opaque reject, was working | Stale permit; rotate via `removePermit` + `getOrCreateSelfPermit` |
+| `ACPInvalid` / "Invalid issuer signature" | `concepts/permit-issuer-gotcha.md` — issuer ≠ signer |
+| `ACPDenied` / `NotPubliclyAllowed`, fresh decrypt | On-chain `isAllowed` / `allowPublic` for the issuer (this file, Step 2) |
+| `ACPExpired` / `ACPRevoked`, was working | Stale or revoked ACP; rotate via `client.acp.removeACP` + `client.acp.getOrCreateSelfACP` |
+| `TaskManagerUnresolved` | Chain lacks `CoFHEAddressBook` or `TASK_MANAGER_ID` is unset |
 | Handle returns 0 from `confidentialBalanceOf` | Account never received tokens; skip the decrypt, treat as zero |
 | `decryptForView` returns wrong-looking number | Wrong `utype` (passed `Uint32` for a `Uint64` handle, or v.v.) |
-| Permit popup appears repeatedly | Concurrent `ensurePermit()` calls; see `concepts/permit-dedup.md` |
+| ACP popup appears repeatedly | Concurrent `ensureACP()` calls; see `concepts/permit-dedup.md` |
 | First decrypt is slow, later ones fast | Expected — TFHE WASM init runs lazily on first `execute()` |
 
 ## Gotchas
 
 - **`isAllowed` reads the persistent ACL only.** `allowTransient` grants don't show up in this view; if a contract used `allowTransient` for a decrypt path, that's a bug regardless. (Transient is for in-tx cross-contract handoffs only.)
-- **The ACL contract address moves between SDK versions.** Don't hardcode — read it from TaskManager every time (or cache for the session).
+- **The TaskManager and ACL addresses are chain-dependent.** Never hardcode — resolve TaskManager via `getTaskManagerAddress(publicClient)` (cached per chain) and read `acl()` from it.
 - **`isAllowed(handle, account)` returns `false` for the *zero* handle.** Skip the check if handle is 0; the decrypt would have been skipped anyway.
 - **Don't paper over an ACL bug with retries.** If `isAllowed` is `false`, retrying won't help — fix the contract.

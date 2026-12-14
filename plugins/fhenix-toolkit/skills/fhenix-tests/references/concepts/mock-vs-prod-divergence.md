@@ -19,7 +19,7 @@ Foundry mocks and the Hardhat plugin's MOCK mode simulate CoFHE but with shortcu
 
 | | Mock | Prod |
 |---|---|---|
-| `encryptInputs(...).execute()` | ~1-3s on first call (WASM init) then near-instant | Same first-call WASM init; subsequent calls fast |
+| `encryptInputs(...).setConsumingContract(addr).execute()` | ~1-3s on first call (WASM init) then near-instant | Same first-call WASM init; subsequent calls fast |
 | `decryptForView(...).execute()` | Fast (sync in mocks) | Seconds (real threshold-network round trip) |
 | `decryptForTx(...).execute()` | Fast (sync in mocks) | Seconds + signature generation |
 
@@ -38,8 +38,8 @@ Foundry mocks and the Hardhat plugin's MOCK mode simulate CoFHE but with shortcu
 
 | | Mock | Prod |
 |---|---|---|
-| `FHE.asEuintXX(InEuintXX)` signature check | Lax (fake sigs often accepted) | Strict (mismatch reverts) |
-| Permit signature verification | Lax | Strict |
+| `FHE.asEuintXX(externalEuintXX, proof)` signature check | Mock signer + consuming-contract binding | Real ZkVerifier signature + ZK proof check |
+| ACP signature verification | Mock ACL EIP-712 (`("ACL", "2")`) | Strict threshold-network + ACL verification |
 
 **Implication:** tests of "rejects malformed input" need testnet to be meaningful.
 
@@ -48,7 +48,7 @@ Foundry mocks and the Hardhat plugin's MOCK mode simulate CoFHE but with shortcu
 | | Mock | Prod |
 |---|---|---|
 | Missing `allowThis` | Sometimes works (mock leniency) | Always fails on next-tx access |
-| Wrong-pair `decryptForTx().withoutPermit()` without `allowPublic` | May resolve | Silently rejected by network |
+| Wrong-pair `decryptForTx().withoutACP()` without `allowPublic` | Rejects with `NotPubliclyAllowed` (v1.0 mocks) | Rejected by threshold network |
 
 **Implication:** the most insidious bug class. Re-run ACL-sensitive tests on testnet.
 

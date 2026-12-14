@@ -77,20 +77,20 @@ Both arms must be the same encrypted type. For `eaddress`, the false arm needs a
 
 ## SDK / off-chain
 
-### G14. `decryptForView` always needs a permit
+### G14. `decryptForView` always needs an ACP
 
-No auto-permit anymore. Calling `decryptForView` without first running `getOrCreateSelfPermit` fails. Always pair them. The real signature is `getOrCreateSelfPermit(publicClient, walletClient, { issuer, name, expiration })` — three positional args; the canonical app form is `(undefined, undefined, { issuer, name, expiration })` to reuse the connected clients. Code calling `getOrCreateSelfPermit({ ... })` with a single options object is wrong (fabricated signature) — flag it.
+No auto-ACP anymore. Calling `decryptForView` without first running `client.acp.getOrCreateSelfACP` fails (`ACPNotFound`). Always pair them. The real signature is `client.acp.getOrCreateSelfACP(publicClient, walletClient, { issuer, name, expiration })` — three positional args; the canonical app form is `(undefined, undefined, { issuer, name, expiration })` to reuse the connected clients. Code calling `getOrCreateSelfACP({ ... })` with a single options object — or calling removed pre-0.7 `client.permits.getOrCreateSelfPermit(...)` — is wrong; flag it.
 
 ### G15. `decryptForTx` pairing matrix
 
 The threshold network enforces the pairing between SDK call and on-chain ACL:
 
-- `decryptForTx(ct).withoutPermit().execute()` requires on-chain `FHE.allowPublic(ct)`. Forgetting `FHE.allowPublic` produces a silent rejection.
-- `decryptForTx(ct).withPermit().execute()` requires on-chain `FHE.allow(ct, user)` AND a valid permit for `user`. If either is missing the call rejects.
+- `decryptForTx(ct).withoutACP().execute()` requires on-chain `FHE.allowPublic(ct)`. Forgetting `FHE.allowPublic` produces `NotPubliclyAllowed`.
+- `decryptForTx(ct).withACP().execute()` requires on-chain `FHE.allow(ct, user)` AND a valid ACP for `user`. If either is missing the call rejects (`ACPDenied` / `ACPNotFound`).
 
-Always confirm the on-chain `allow*` AND the off-chain permit form match the SDK call's variant.
+Always confirm the on-chain `allow*` AND the off-chain ACP form match the SDK call's variant.
 
-### G16. Permit expiration is Unix SECONDS
+### G16. ACP expiration is Unix SECONDS
 
 `Date.now()` returns ms. The SDK expects seconds. Use `Math.floor(Date.now() / 1000) + duration`.
 
@@ -98,27 +98,30 @@ Always confirm the on-chain `allow*` AND the off-chain permit form match the SDK
 
 `createCofheClient` returns immediately. Heavy init (key fetch, WASM) only happens on the first `.execute()`. Don't write loading spinners around `createCofheClient`.
 
-### G18. Permits don't auto-create on init
+### G18. ACPs don't auto-create on init
 
-Legacy `cofhejs` auto-generated a permit during initialize. `@cofhe/sdk` does NOT. Code migrated from cofhejs often forgets this.
+Legacy `cofhejs` auto-generated a permit during initialize. `@cofhe/sdk` does NOT auto-create ACPs. Code migrated from cofhejs often forgets this.
 
-### G19. `Result<T>` → typed `CofheError`
+### G19. `Result<T>` → typed `CofheError` (`isCofheError`)
 
-Legacy `cofhejs` used a `Result<T>` tuple pattern (`const [err, value] = await ...`). `@cofhe/sdk` throws `CofheError`. Use `try`/`catch`, not destructure.
+Legacy `cofhejs` used a `Result<T>` tuple pattern (`const [err, value] = await ...`). `@cofhe/sdk` throws `CofheError`. Use `try`/`catch` with `isCofheError(err)`, not destructure.
 
-Real error-code enum members (PascalCase, mapping to `SCREAMING_SNAKE` string values) include: `NotConnected`, `PermitNotFound`, `DecryptFailed`, `DecryptReturnedNull`, `InvalidUtype`, `SealOutputFailed`, `FetchKeysFailed`, `UnsupportedChain`, `ZkVerifyFailed`, `InvalidPermitData`, `AccountUninitialized`, `ChainIdUninitialized`, and more (verify via `references/lookup-recipes.md`). Code that `switch`-es on hand-invented strings like `'KEYS_NOT_INITIALIZED'` / `'PERMIT_REQUIRED'` / `'ACL_DENIED'` / `'NETWORK_ERROR'` is wrong — those codes do not exist in the SDK.
+Real error-code enum members (PascalCase, mapping to `SCREAMING_SNAKE` string values) include: `NotConnected`, `ACPNotFound`, `ConsumingContractUninitialized`, `ConsumingContractInvalid`, `TaskManagerUnresolved`, `ACPDenied`, `ACPExpired`, `ACPRevoked`, `ACPInvalid`, `NotPubliclyAllowed`, `CtNotFound`, `DecryptFailed`, `DecryptReturnedNull`, `InvalidUtype`, `SealOutputFailed`, `FetchKeysFailed`, `UnsupportedChain`, `ZkVerifyFailed`, `InvalidACPData`, `AccountUninitialized`, `ChainIdUninitialized`, and more (verify via `references/lookup-recipes.md`). Code that `switch`-es on removed `Permit*` codes or hand-invented strings like `'KEYS_NOT_INITIALIZED'` / `'PERMIT_REQUIRED'` / `'ACL_DENIED'` / `'NETWORK_ERROR'` is wrong — those codes do not exist in `@cofhe/sdk` 1.0.
 
-### G20. `InEuintXX` doesn't match wagmi's inferred ABI types
+### G20. Missing `.setConsumingContract(address)` or wrong `encryptInputs` destructuring
 
-The struct shape (`ctHash`, `securityZone`, `utype`, `signature`) doesn't fit wagmi's inferred type. Most callsites cast `as any`. Consider a typed wrapper.
+In `@cofhe/sdk` ≥ 0.7 / 1.0, `InEuintXX` and `EncryptedItemInput` structs are removed. `client.encryptInputs([...]).setConsumingContract(contractAddress).execute()` returns `[...hashes, proof]` (`inputs.length + 1` elements). Flag:
+- Missing `.setConsumingContract(...)` (compile error in TS; `ConsumingContractUninitialized` in JS).
+- Binding `setConsumingContract` to a user wallet or a forwarding router instead of the contract that actually calls `FHE.asEuint*` / `batchVerifyInputs`.
+- Destructuring `[a, b]` on 2 inputs without capturing the trailing `proof` element.
 
-### G21. `permitVersion` re-render trick
+### G21. `acpVersion` re-render trick
 
-React hooks that depend on "is there a valid permit?" need a bumpable counter so they re-run after `createSelf` / `removePermit`. Missing this causes stale-permit displays.
+Custom React hooks that depend on "is there a valid ACP?" need a bumpable counter so they re-run after `createSelf` / `removeACP` / `revokeACP` (or use `@cofhe/react`'s `useCofheActiveACP`). Missing this causes stale-ACP displays.
 
-### G22. Sharing-permit JSON is a capability token
+### G22. Sharing-ACP export JSON is a capability token
 
-The SDK exposes **sharing permits** (real method family: `createSharing` / `importShared` via `PermitUtils`; option types `CreateSharingPermitOptions` / `ImportSharedPermitOptions`). Once issued, a sharing permit can be used by whoever holds the serialized JSON. Treat it as a capability token — don't post it in chats, don't leave it in URLs. Code that refers to a `client.permits.createPermit(...)` method is wrong — that method does not exist; flag and convert to `createSharing` / `importShared`.
+The SDK exposes **sharing ACPs** (`client.acp.createSharing` / `importShared`, `ACPUtils.export`, and on-chain `client.acp.shareOnChain` / `getIncomingShares` / `importFromChain`). Once exported, a sharing ACP can be imported by the recipient from the serialized JSON. Treat it as a capability token — don't post it in chats, don't leave it in URLs. Also note `ACPUtils.export(acp)` throws on non-sharing ACPs (`SelfACP`). Flag removed pre-0.7 `client.permits.*` / `PermitUtils` / `@cofhe/sdk/permits` imports.
 
 ---
 

@@ -14,17 +14,19 @@ A concrete walkthrough to apply before signing off on confidential CoFHE code. T
 - [ ] Storage slots that hold decrypted plaintexts are zeroed after use, OR the design accepts the resulting plaintext-on-chain.
 - [ ] No encrypted `approve` semantics; uses operator pattern (`setOperator` / `isOperator`) with explicit expiry.
 - [ ] Randomness for fair shuffles / sealed bids uses user-contributed XOR entropy, not `FHE.randomEuintXX`.
-- [ ] `InEuintXX` inputs that constrain protocol invariants are accompanied by "Proof of Plaintext Input" (zk-proof that the cleartext meets bounds), or the design accepts unbounded inputs.
+- [ ] `externalEuintXX` inputs that constrain protocol invariants are accompanied by "Proof of Plaintext Input" (zk-proof that the cleartext meets bounds) or on-chain clamping, or the design accepts unbounded inputs.
 - [ ] `allow*` calls precede any event emission referencing the handle.
 
 ## SDK / off-chain layer
 
-- [ ] Every `decryptForView` is paired with a `getOrCreateSelfPermit` call (or assumes a prior one).
-- [ ] Every `decryptForTx(...).withoutPermit()` is paired with `FHE.allowPublic(ct)` on the corresponding contract call.
-- [ ] Every `decryptForTx(...).withPermit()` is paired with `FHE.allow(ct, user)` and a permit scoped to the right name.
-- [ ] Permit `expiration` uses `Math.floor(Date.now() / 1000) + DURATION_SECONDS` (NOT raw `Date.now()`).
-- [ ] Permit `name` is scoped per-cycle if state cycles, app-wide if it doesn't.
-- [ ] Errors are caught as `CofheError` (or generic `Error` fallback), not Result-tuple-destructured.
+- [ ] Every `encryptInputs(...)` call sets `.setConsumingContract(contractAddress)` pointing to the verifying contract and destructures `[...hashes, proof]` (`inputs.length + 1` elements).
+- [ ] Every `decryptForView` is paired with a `client.acp.getOrCreateSelfACP` call (or assumes a prior valid ACP).
+- [ ] Every `decryptForTx(...).withoutACP()` is paired with `FHE.allowPublic(ct)` on the corresponding contract call.
+- [ ] Every `decryptForTx(...).withACP()` is paired with `FHE.allow(ct, user)` and a valid ACP.
+- [ ] ACP `expiration` uses `Math.floor(Date.now() / 1000) + DURATION_SECONDS` (NOT raw `Date.now()`).
+- [ ] Self-ACP `name` is scoped per-cycle if state cycles, app-wide if it doesn't.
+- [ ] TaskManager address is resolved via `getTaskManagerAddress(publicClient)` (not the removed `TASK_MANAGER_ADDRESS` constant).
+- [ ] Errors are caught with `isCofheError(err)` (or generic `Error` fallback), not Result-tuple-destructured.
 - [ ] In SSR frameworks: the SDK client is wrapped in a Proxy or otherwise gated to browser-only access.
 - [ ] `.connect(publicClient, walletClient)` is called after wallet ready and re-runs on chain/account change.
 
@@ -40,7 +42,7 @@ A concrete walkthrough to apply before signing off on confidential CoFHE code. T
 
 - [ ] If interacting with other confidential tokens, are they on the same standard? (`ERC20Confidential` ≠ FHERC20 ≠ ERC-7984.)
 - [ ] If using a wrapper / unwrapper, has it been audited?
-- [ ] Are encrypted amounts ever stored in slots that off-chain indexers might decrypt with a leaked permit?
+- [ ] Are encrypted amounts ever stored in slots that off-chain indexers might decrypt with a leaked ACP?
 
 ## Deployment & ops
 

@@ -31,7 +31,7 @@ Reference: https://github.com/FhenixProtocol/rfq-demo → `contracts/cofhe/FHERC
 - You want composability with the emerging Ethereum confidential-token draft (so tokens from other ecosystems may interop).
 - You're building a demo that proves out the EIP path.
 
-Reference: https://github.com/FhenixProtocol/selective-disclosure-demo → `packages/hardhat/contracts/MockERC7984Token.sol`. Minimal extension over the standard with `confidentialMint(address to, InEuint64 amount)`.
+Reference: https://github.com/FhenixProtocol/selective-disclosure-demo → `packages/hardhat/contracts/MockERC7984Token.sol`. Minimal extension over the standard (note: on `@fhenixprotocol/cofhe-contracts` ≥ 0.2.0 / 1.0.0, encrypted input parameters use `externalEuint64` + `bytes calldata inputProof` rather than the removed `InEuint64` struct).
 
 ## Cross-standard truths
 

@@ -1,28 +1,30 @@
-# Permits — lifecycle, scoping, expiration
+# ACPs (Access Control Permissions) — lifecycle, scoping, expiration
+
+> **Renamed in `@cofhe/sdk` 0.7.0:** "Permit" was renamed to **ACP** (Access Control Permission) across types, client methods, subpaths (`@cofhe/sdk/acps`), and React hooks, and old `Permit` names were removed.
 
 ## What
 
-A permit is a signed authorization that lets the SDK ask the threshold network for plaintext on behalf of a user. Permits replace the legacy `cofhejs` auto-permit; they are now explicit, scoped, and time-bounded.
+An ACP is a signed EIP-712 authorization (domain `("ACL", "2")`) that lets the SDK ask the threshold network for plaintext on behalf of a user. ACPs are explicit, scoped (Global, Contract, or Handles), revocable, and time-bounded.
 
-## The three permit types
+## The three ACP types
 
 | Type | Purpose | Signed by | Recipient |
 |---|---|---|---|
-| `SelfPermit` | Decrypt your own data | you | you (same address) |
-| `SharingPermit` | Authorize someone else to decrypt your data | issuer | a specific recipient address |
-| `RecipientPermit` | What the recipient holds locally after importing a `SharingPermit` | original issuer (replayed) + recipient (proves possession) | recipient |
+| `SelfACP` | Decrypt your own data | you | you (same address) |
+| `SharingACP` | Authorize someone else to decrypt your data | issuer | a specific recipient address |
+| `RecipientACP` | What the recipient holds locally after importing a `SharingACP` | original issuer (replayed) + recipient (proves possession) | recipient |
 
-Self-permits are by far the most common — covered below. Sharing/recipient flow lives in its own concept file: `sharing-permits.md`.
+Self-ACPs are by far the most common — covered below. Sharing/recipient flow lives in its own concept file: `sharing-permits.md`.
 
-## Permit operations
+## ACP operations
 
-The exact signatures are versioned — always verify against the installed `node_modules/@cofhe/sdk/dist/permits.d.ts` (see `references/lookup-recipes.md`). The canonical examples below mirror what `miniapp-equle/packages/cofhe-nextjs/src/app/hooks/usePermit.ts` does today.
+The exact signatures are versioned — always verify against the installed `node_modules/@cofhe/sdk/dist/acps.d.ts` (see `references/lookup-recipes.md`). Note the singular client namespace: **`client.acp`** (not `client.permits`).
 
-```
+```typescript
 // Get-or-create (idempotent — most apps use this).
 // First two args are publicClient / walletClient overrides (pass undefined to use the connected ones).
 // Third arg is the options bag.
-const permit = await cofheClient.permits.getOrCreateSelfPermit(
+const acp = await cofheClient.acp.getOrCreateSelfACP(
   undefined,
   undefined,
   {
@@ -32,82 +34,91 @@ const permit = await cofheClient.permits.getOrCreateSelfPermit(
   }
 );
 
-// Read the cached active permit
-const active = cofheClient.permits.getActivePermit();
+// Read the cached active ACP
+const active = cofheClient.acp.getActiveACP();
 
-// Remove a permit by its hash
+// Remove an ACP by its hash
 if (active) {
-  cofheClient.permits.removePermit(active.hash);
+  cofheClient.acp.removeACP(active.hash);
 }
+
+// On-chain revocation (default revoker: ACPTimestampRevoker)
+await cofheClient.acp.revokeACP(active);
+// or revoke every existing ACP for the connected account:
+await cofheClient.acp.revokeAllACPs();
 ```
 
-For lower-level direct creation (sharing permits, manual construction), see `PermitUtils` and the `CreateSelfPermitOptions` / `CreateSharingPermitOptions` types in `packages/sdk/permits/types.ts` on the cofhesdk repo.
+For lower-level direct creation and utilities, see `ACPUtils` and `SelfACPOptions` / `SharingACPOptions` in `@cofhe/sdk/acps` (`packages/sdk/acps/types.ts`).
 
-## Permit scoping — name strategy
+## ACP scoping — name & scope strategy
 
-The `name` field scopes the permit. Two strategies:
+In `@cofhe/sdk` ≥ 0.7, ACPs carry explicit on-chain scope fields (`scope`: `0` Global | `1` Contract | `2` Handles; `contracts: Hex[]`; `handles: Hex[]` as `bytes32` hex strings). Scopes only ever **narrow** the issuer's existing ACL access; they never widen it.
+
+For self-ACP naming:
 
 **App-wide** (state never cycles):
-```
+```typescript
 name: 'myapp'
 ```
 Best for: persistent balances, identity, anything the user keeps for the lifetime of the dApp.
 
 **Per-cycle** (state cycles between rounds):
-```
+```typescript
 name: `myapp-${gameId}`
 ```
-Best for: per-game state, per-auction state. Avoids stale-permit failures when state rotates.
+Best for: per-game state, per-auction state. Avoids stale-ACP failures when state rotates.
 
-## Permit expiration — Unix seconds, not milliseconds
+## ACP expiration — Unix seconds, not milliseconds
 
 `Date.now()` returns ms. The SDK expects seconds.
 
-```
+```typescript
 expiration: Math.floor(Date.now() / 1000) + 30 * 24 * 3600   // 30 days from now
 ```
 
-Forgetting the `/1000` gives you an instantly-expired permit and an opaque rejection on the first decrypt.
+Forgetting the `/1000` gives you an instantly-expired ACP and a rejection on the first decrypt (`ACPExpired`).
 
-## `permitVersion` re-render trick
+## `acpVersion` re-render trick
 
-Permits live in the client. Hooks that depend on "is there a valid permit?" need a way to re-run when the permit changes. Pattern:
+ACPs live in the client store. Hooks that depend on "is there a valid ACP?" need a way to re-run when the ACP changes (or use `@cofhe/react`'s `useCofheActiveACP()`). Pattern for custom hooks:
 
-```
+```typescript
 // in a Zustand store
-permitVersion: 0,
-bumpPermitVersion: () => set(s => ({ permitVersion: s.permitVersion + 1 })),
+acpVersion: 0,
+bumpACPVersion: () => set(s => ({ acpVersion: s.acpVersion + 1 })),
 
 // in a hook
 useEffect(() => {
-  void permitVersion;   // referenced for the dep list
-  // ... re-read permit state
-}, [permitVersion]);
+  void acpVersion;   // referenced for the dep list
+  // ... re-read ACP state
+}, [acpVersion]);
 ```
 
-Bump `permitVersion` after `createSelf` / `removePermit`.
+Bump `acpVersion` after `createSelf` / `removeACP` / `revokeACP`.
 
-## Sharing permits
+## Sharing ACPs
 
-Use a sharing permit when one user (issuer) needs to authorize another (recipient) to decrypt the issuer's data — selectively, off-chain, without granting on-chain ACL access. Full flow, concrete code, and gotchas in `sharing-permits.md`.
+Use a sharing ACP when one user (issuer) needs to authorize another (recipient) to decrypt the issuer's data — selectively, either off-chain via `ACPUtils.export()` or on-chain via `client.acp.shareOnChain()`. Full flow, concrete code, and gotchas in `sharing-permits.md`.
 
 ## Canonical examples
 
-- **Equle — per-game permit naming.**
+Note: older example repos may still show pre-0.7 `client.permits.getOrCreateSelfPermit` — translate to `client.acp.getOrCreateSelfACP`:
+
+- **Equle — per-game naming.**
   https://github.com/FhenixProtocol/miniapp-equle
-  → `packages/cofhe-nextjs/src/app/hooks/usePermit.ts`. Calls `getOrCreateSelfPermit(undefined, undefined, { issuer, name: \`equle${gameId}\`, expiration })` — the canonical 3-arg shape.
+  → `packages/cofhe-nextjs/src/app/hooks/usePermit.ts`.
 
-- **Secret Santa — app-wide permit.**
+- **Secret Santa — app-wide naming.**
   https://github.com/FhenixProtocol/encrypted-secret-santa
-  → `packages/nextjs/hooks/useSecretSanta.ts`. Calls `getOrCreateSelfPermit(undefined, undefined, { issuer, name: 'Secret Santa', expiration })`.
+  → `packages/nextjs/hooks/useSecretSanta.ts`.
 
-- **Selective disclosure — sharing permit scoping.** Concrete code is in `sharing-permits.md`. Canonical repo:
+- **Selective disclosure — sharing ACP scoping.** Concrete code is in `sharing-permits.md`. Canonical repo:
   https://github.com/FhenixProtocol/selective-disclosure-demo
 
 ## Gotchas
 
-- **No auto-permit.** Calling `decryptForView` without a permit fails. Always `getOrCreateSelfPermit` first.
+- **No auto-ACP.** Calling `decryptForView` without an ACP fails (`ACPNotFound`). Always `client.acp.getOrCreateSelfACP` first.
 - **`expiration` is absolute (Unix seconds), not duration.** Use `Math.floor(Date.now() / 1000) + DURATION_SECONDS`.
-- **Permits are per-client-instance.** A user reloading the page may lose them. Use SDK persistence (if any) or accept re-creating each visit.
-- **sharing permits cross trust boundaries.** Treat the JSON as a capability token. Don't post it publicly and expect it to remain useful.
-- **`name` is part of the permit's identity** — changing `name` invalidates lookup via `getActivePermit`.
+- **Config key names moved too.** `defaultPermitExpiration` → `defaultACPExpiration`; unknown or old keys now throw `InvalidConfig` at client construction.
+- **Sharing ACPs cross trust boundaries.** Treat exported JSON as a capability token. Don't post it publicly and expect it to remain private.
+- **`name` is part of the self-ACP's identity** — changing `name` invalidates lookup via `getActiveACP`. (Note: as of `@cofhe/sdk` 1.0, shared ACPs no longer carry a `name`.)

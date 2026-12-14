@@ -25,14 +25,14 @@ function _allowSalaryToAuthorizedSet(euint64 salary, uint256 tokenId) internal {
     }
 }
 
-function createEmployee(uint256 tokenId, InEuint64 calldata encSalary) external {
-    euint64 salary = FHE.asEuint64(encSalary);
+function createEmployee(uint256 tokenId, externalEuint64 encSalary, bytes calldata proof) external {
+    euint64 salary = FHE.asEuint64(encSalary, proof);
     _employees[tokenId].monthlySalary = salary;
     _allowSalaryToAuthorizedSet(salary, tokenId);
 }
 
-function updateSalary(uint256 tokenId, InEuint64 calldata encSalary) external {
-    euint64 salary = FHE.asEuint64(encSalary);    // fresh handle
+function updateSalary(uint256 tokenId, externalEuint64 encSalary, bytes calldata proof) external {
+    euint64 salary = FHE.asEuint64(encSalary, proof); // fresh handle
     _employees[tokenId].monthlySalary = salary;
     _allowSalaryToAuthorizedSet(salary, tokenId); // same call, every write path
 }
@@ -99,10 +99,10 @@ const handle = await publicClient.readContract({
 });
 
 // 3. Decrypt
-await ensurePermit();
+await ensureACP();
 const balance = await cofheClient
   .decryptForView(handle, FheTypes.Uint64)
-  .withPermit()
+  .withACP()
   .execute();
 ```
 

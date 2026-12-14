@@ -14,22 +14,22 @@ The `dist/` folder ships flat files for each subpath module (verify against the 
 
 ```
 node_modules/@cofhe/sdk/dist/core.d.ts
-node_modules/@cofhe/sdk/dist/permits.d.ts
+node_modules/@cofhe/sdk/dist/acps.d.ts
 node_modules/@cofhe/sdk/dist/web.d.ts
 node_modules/@cofhe/sdk/dist/node.d.ts
 node_modules/@cofhe/sdk/dist/adapters.d.ts
 node_modules/@cofhe/sdk/dist/chains.d.ts
 ```
 
-Read `core.d.ts` for the top-level client (`createCofheClient`, `createCofheConfig`, `Encryptable`, `FheTypes`, etc.); `permits.d.ts` for permit utilities.
+Read `core.d.ts` for the top-level client (`createCofheClient`, `createCofheConfig`, `Encryptable`, `FheTypes`, `getTaskManagerAddress`, etc.); `acps.d.ts` for ACP utilities (`ACPUtils`, types, sharing registry helpers).
 
 ### Option B: Fetch from the public repo
 
-Default branch is `master`. SDK source lives at `packages/sdk/<area>/` (areas: `core`, `permits`, `web`, `node`, `adapters`, `chains`):
+Default branch is `master`. SDK source lives at `packages/sdk/<area>/` (areas: `core`, `acps`, `web`, `node`, `adapters`, `chains`):
 
 ```
 WebFetch https://raw.githubusercontent.com/FhenixProtocol/cofhesdk/master/packages/sdk/core/index.ts
-WebFetch https://raw.githubusercontent.com/FhenixProtocol/cofhesdk/master/packages/sdk/permits/index.ts
+WebFetch https://raw.githubusercontent.com/FhenixProtocol/cofhesdk/master/packages/sdk/acps/index.ts
 ```
 
 Browse via:
@@ -79,11 +79,11 @@ grep -rn "Encryptable" node_modules/@cofhe/sdk/dist/   # local
 
 | Repo | What it shows |
 |---|---|
-| [poc-sealed-bid-auction](https://github.com/FhenixProtocol/poc-sealed-bid-auction) | `decryptForTx().withoutPermit()` after `FHE.allowPublic`; full settle loop |
-| [miniapp-equle](https://github.com/FhenixProtocol/miniapp-equle) | Per-game permit naming; `decryptForTx` for claim-victory; clean hook decomposition |
-| [encrypted-secret-santa](https://github.com/FhenixProtocol/encrypted-secret-santa) | Both `decryptForView` AND `decryptForTx().withPermit()` in one app |
+| [poc-sealed-bid-auction](https://github.com/FhenixProtocol/poc-sealed-bid-auction) | `decryptForTx().withoutACP()` (pre-0.7 repos show `.withoutPermit()`) after `FHE.allowPublic`; full settle loop |
+| [miniapp-equle](https://github.com/FhenixProtocol/miniapp-equle) | Per-game ACP/permit naming; `decryptForTx` for claim-victory; clean hook decomposition |
+| [encrypted-secret-santa](https://github.com/FhenixProtocol/encrypted-secret-santa) | Both `decryptForView` AND `decryptForTx().withACP()` (pre-0.7: `.withPermit()`) in one app |
 | [poc-shielded-stablecoin](https://github.com/FhenixProtocol/poc-shielded-stablecoin) | SSR-safe Proxy singleton; minimal hooks |
-| [selective-disclosure-demo](https://github.com/FhenixProtocol/selective-disclosure-demo) | Sharing-permit scoping for selective disclosure |
+| [selective-disclosure-demo](https://github.com/FhenixProtocol/selective-disclosure-demo) | Sharing-ACP scoping for selective disclosure |
 
 Use `WebFetch` for raw file pulls; grep by hook name (`useCofhe`, `usePermit`, etc).
 
@@ -99,10 +99,13 @@ https://raw.githubusercontent.com/FhenixProtocol/miniapp-equle/main/packages/cof
 
 These appear in older blog posts, docs, and templates but are **deprecated** or **removed** in the current `@cofhe/sdk`. If a recipe surfaces them, treat the source as outdated:
 
-- **`decryptHandle(handle, type, ...)`** — kept as a thin alias for back-compat. Prefer `decryptForView(handle, type).withPermit().execute()` (or `decryptForTx(...)` if you need on-chain verify).
+- **`Permit` / `client.permits.*` / `@cofhe/sdk/permits` / `.withPermit()` / `.withoutPermit()` / `PermitUtils`** — removed in `@cofhe/sdk` `0.7.0`. Renamed to ACP everywhere: `ACP`, `client.acp.*`, `@cofhe/sdk/acps`, `.withACP()`, `.withoutACP()`, `ACPUtils`.
+- **`EncryptedItemInput` / `InEuintXX` / `.asHashPlusProof()`** — removed in `0.7.0`. `encryptInputs(...).setConsumingContract(addr).execute()` now always returns `[...hashes, proof]` matching Solidity `(external*, bytes proof)`.
+- **`TASK_MANAGER_ADDRESS`** — removed in `0.8.0`. Use `getTaskManagerAddress(publicClient)` (from `@cofhe/sdk`) which resolves via `CoFHEAddressBook`.
+- **`decryptHandle(handle, type, ...)`** — removed in favor of `decryptForView(handle, type).withACP().execute()` (or `decryptForTx(...)` if you need on-chain verify).
 - **`.encrypt()` / `.decrypt()`** as builder terminators — replaced by `.execute()`. Every builder (`encryptInputs`, `decryptForView`, `decryptForTx`) finalizes on `.execute()`.
 - **`Result<T>` tuple return pattern** (`{ success, data, error }`) from legacy `cofhejs` — gone. Methods either return values directly or throw `CofheError`. See `concepts/error-handling.md`.
-- **`cofhejs.initialize(...)` auto-permit** — no longer auto-creates. Call `client.permits.getOrCreateSelfPermit(...)` explicitly. See `concepts/permits.md`.
+- **`cofhejs.initialize(...)` auto-permit** — no longer auto-creates. Call `client.acp.getOrCreateSelfACP(...)` explicitly. See `concepts/permits.md`.
 - **`FHE.decrypt(ct)` / `FHE.getDecryptResultSafe(ct)`** (Solidity side) — the legacy on-chain poll loop is gone. Current flow: off-chain `decryptForTx().execute()` + on-chain `FHE.verifyDecryptResult(...)`. See the fhenix-contracts skill.
 
 If you see any of these in a fetched doc or example, switch to the current pattern.
