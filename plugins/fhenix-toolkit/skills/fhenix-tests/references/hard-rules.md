@@ -8,10 +8,13 @@ Mock environments simulate gas using stand-in operations that don't match the re
 
 The legacy on-chain `FHE.decrypt(ct)` + `getDecryptResultSafe(ct)` poll loop has been removed. All decrypt paths terminate on a single `await client.decryptFor*(...).execute()`. In MOCK mode it resolves immediately; in TESTNET mode it takes seconds.
 
-```
-// Encrypt input
-const [enc] = await client.encryptInputs([Encryptable.uint64(42n)]).execute();
-await contract.submit(enc);
+```typescript
+// Encrypt input bound to the consuming contract
+const [hash, proof] = await client
+  .encryptInputs([Encryptable.uint64(42n)])
+  .setConsumingContract(await contract.getAddress())
+  .execute();
+await contract.submit(hash, proof);
 
 // Trigger reveal (contract calls FHE.allowPublic inside)
 await contract.requestSettle();
@@ -19,7 +22,7 @@ await contract.requestSettle();
 // Decrypt and settle in one await
 const { decryptedValue, signature } = await client
   .decryptForTx(await contract.publicHandle())
-  .withoutPermit()
+  .withoutACP()
   .execute();
 await contract.finalizeWith(decryptedValue, signature);
 ```
@@ -47,9 +50,9 @@ Run the test with inputs that drive the encrypted condition to TRUE, and again w
 
 For every `decryptForView` / `decryptForTx` callsite, the E2E test must exercise the corresponding on-chain `allow*`. Test the *pairing*, not just the parts:
 
-- `decryptForView` test → contract previously called `FHE.allow(ct, user)` + permit created.
-- `decryptForTx().withPermit()` test → same as above + signature returned + `verifyDecryptResult` on follow-up.
-- `decryptForTx().withoutPermit()` test → contract previously called `FHE.allowPublic(ct)` + `verifyDecryptResult` on follow-up.
+- `decryptForView` test → contract previously called `FHE.allow(ct, user)` + ACP created (`client.acp.getOrCreateSelfACP`).
+- `decryptForTx().withACP()` test → same as above + signature returned + `verifyDecryptResult` on follow-up.
+- `decryptForTx().withoutACP()` test → contract previously called `FHE.allowPublic(ct)` + `verifyDecryptResult` on follow-up.
 
 ## Rule 7: Don't share state between test cases
 

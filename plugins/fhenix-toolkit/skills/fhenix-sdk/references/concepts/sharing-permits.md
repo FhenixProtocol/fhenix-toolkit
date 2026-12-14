@@ -1,107 +1,110 @@
-# Sharing permits — selective off-chain disclosure
+# Sharing ACPs — selective disclosure (off-chain or via `ACPShareRegistry`)
+
+> **Renamed in `@cofhe/sdk` 0.7.0:** `SharingPermit` / `RecipientPermit` / `client.permits.*` → `SharingACP` / `RecipientACP` / `client.acp.*`. `@cofhe/sdk` ≥ 0.7 also added on-chain sharing via `ACPShareRegistry` (`shareOnChain`, `getIncomingShares`, `importFromChain`).
 
 ## What
 
-A **sharing permit** lets an issuer (Alice) authorize a specific recipient (Bob) to decrypt one or more of Alice's encrypted handles **without** granting on-chain ACL access. The transfer of capability happens off-chain via a signed JSON blob; the chain never records the disclosure.
+A **sharing ACP** lets an issuer (Alice) authorize a specific recipient (Bob) to decrypt one or more of Alice's encrypted handles **without** granting on-chain ACL access to Bob. Alice can either export the signed sharing ACP off-chain (`ACPUtils.export(sharing)`) or publish it for Bob to discover via `client.acp.shareOnChain(sharing)`.
 
-This is the foundation of selective-disclosure patterns: prove a fact to one party (an auditor, a counterparty, a regulator) without leaking it to anyone else, including on-chain observers.
+This is the foundation of selective-disclosure patterns: prove a fact to one party (an auditor, a counterparty, a regulator) without leaking it to anyone else.
 
 ## The three-party setup
 
 ```
 Alice (issuer)   ──┐
                    │
-                   ├── signs sharing-permit JSON  ──► OOB send ──►   Bob (recipient)
-                   │       (recipient: Bob's addr,                       │
-                   │        scope: this app, this name, until X)         │
-                   │                                                     ▼
-                   │                                          Bob imports + signs as recipient
-                   │                                                     │
-Threshold network ◄┴──────  Bob calls decryptForView with the imported permit  ─┤
-       │                    Network checks: issuer signed for this recipient    │
-       └─── returns plaintext to Bob ◄──────────────────────────────────────────┘
+                   ├── signs SharingACP  ──► OOB JSON or shareOnChain() ──►  Bob (recipient)
+                   │       (recipient: Bob's addr,                               │
+                   │        scope: global | contracts | handles, until X)        │
+                   │                                                             ▼
+                   │                                                Bob imports + signs as recipient
+                   │                                                             │
+Threshold network ◄┴──────  Bob calls decryptForView(...).withACP(recipientACP) ─┤
+       │                    Network checks: issuer signed for this recipient     │
+       └─── returns plaintext to Bob ◄───────────────────────────────────────────┘
 ```
-
-The chain has no record. The only observers are Alice, Bob, and the threshold network.
 
 ## Concrete code
 
-### Alice — issue and serialize
+### Alice — issue and export (or share on-chain)
 
 ```typescript
-// Verify exact API shape via references/lookup-recipes.md before authoring.
-// Surface as of the canonical example apps:
+import { ACPUtils } from '@cofhe/sdk/acps';
 
-const sharing = await aliceClient.permits.createSharing({
+// Verify exact API shape via references/lookup-recipes.md before authoring.
+// Note: createSharing stores the ACP without overwriting Alice's active self-ACP.
+const sharing = await aliceClient.acp.createSharing({
   issuer: aliceClient.getSnapshot().account!,
   recipient: bobAddress,
-  name: 'salary-disclosure-for-auditor',
-  expiration: Math.floor(Date.now() / 1000) + 7 * 24 * 3600, // 7 days
+  expiration: Math.floor(Date.now() / 1000) + 7 * 24 * 3600, // 7 days (Unix seconds)
 });
 
-// Serialize for out-of-band transfer.
-const json = aliceClient.permits.serialize(sharing);
+// Option A: off-chain export (only accepts signed sharing ACPs; throws on SelfACP)
+const exported = ACPUtils.export(sharing);
+const json = JSON.stringify(exported);
 
-// Send `json` to Bob through whatever channel you trust:
-// signed email, encrypted messenger, in-app file drop, etc.
+// Option B: on-chain discovery via ACPShareRegistry
+await aliceClient.acp.shareOnChain(sharing);
 ```
 
 ### Bob — import and use
 
 ```typescript
-// Bob receives `json` and imports it.
-const recipientPermit = await bobClient.permits.importShared(json);
-// importShared internally has Bob sign as the recipient,
-// proving possession of the recipient address's private key.
+// Option A: from off-chain JSON (pass { activate: false } to keep Bob's own self-ACP active)
+const recipientACP = await bobClient.acp.importShared(json, { activate: false });
 
-// Now bobClient.permits.getActivePermit() returns recipientPermit,
-// and Bob can decrypt Alice's handles within the permit's scope.
+// Option B: from ACPShareRegistry
+// const incoming = await bobClient.acp.getIncomingShares();
+// const recipientACP = await bobClient.acp.importFromChain(incoming[0], { activate: false });
+
+// importShared / importFromChain has Bob sign as the recipient,
+// proving possession of the recipient address's private key.
 
 const { decryptedValue } = await bobClient
   .decryptForView(aliceCtHash, FheTypes.Uint64)
+  .withACP(recipientACP)
   .execute();
 ```
 
 ### On-chain side — minimal
 
-The contract does NOT need to call `FHE.allow(ct, bobAddress)`. The sharing permit chains Alice's existing access to Bob without consulting on-chain state:
+The contract does NOT need to call `FHE.allow(ct, bobAddress)`. The sharing ACP chains Alice's existing access to Bob:
 
 ```solidity
 // Alice's grant suffices:
 FHE.allow(salary, alice);
-// The sharing permit Alice signs off-chain is enough for the threshold network
-// to grant Bob's read.
+// The sharing ACP Alice signs is enough for the threshold network to grant Bob's read.
 ```
 
-(Compare: a `decryptForView` from Alice's own client needs `FHE.allow(ct, alice)` and Alice's self-permit. A sharing-permit decrypt from Bob's client needs `FHE.allow(ct, alice)` *plus* the signed sharing permit. The on-chain side is identical.)
+(Compare: a `decryptForView` from Alice's own client needs `FHE.allow(ct, alice)` and Alice's self-ACP. A sharing-ACP decrypt from Bob's client needs `FHE.allow(ct, alice)` *plus* the signed sharing ACP. The on-chain side is identical.)
 
-## The three permit types
+## The three ACP types
 
 | Type | Purpose | Issuer | Recipient field |
 |---|---|---|---|
-| `SelfPermit` | Alice decrypts Alice's data | Alice | Alice (same address) |
-| `SharingPermit` | Alice authorizes Bob | Alice | Bob's address |
-| `RecipientPermit` | What Bob holds locally after importing the sharing permit | Alice (original signer) | Bob |
+| `SelfACP` | Alice decrypts Alice's data | Alice | Alice (same address) |
+| `SharingACP` | Alice authorizes Bob | Alice | Bob's address |
+| `RecipientACP` | What Bob holds locally after importing the sharing ACP | Alice (original signer) | Bob |
 
-`createSelf` produces `SelfPermit`; `createSharing` produces `SharingPermit`; `importShared` produces `RecipientPermit` from a signed sharing permit.
+`client.acp.createSelf` produces `SelfACP`; `client.acp.createSharing` produces `SharingACP`; `client.acp.importShared` / `importFromChain` produces `RecipientACP` from a signed sharing ACP.
 
 ## The rule
 
-- **Treat the serialized JSON as a capability token.** Anyone who gets the blob can import it as Bob (if they have Bob's signer). Don't post it publicly.
-- **Scope expiration tightly.** Sharing permits are stronger than self permits — short expirations limit blast radius if the JSON leaks.
-- **Name explicitly.** Use a `name` that reflects the purpose (`salary-disclosure-2026Q1-auditor`) — this is what shows up in audit trails and the recipient's permit list.
-- **No on-chain ACL change needed.** If your contract already `FHE.allow`'d the issuer, the sharing permit chain is enough. Don't double-grant.
+- **Treat exported JSON as a capability token.** Anyone who gets the blob can import it as Bob (if they have Bob's signer). Don't post it publicly.
+- **Scope tightly.** Narrow `scope` (`contracts` or `handles`) and set short expirations to limit blast radius. Alice can also revoke early with `aliceClient.acp.revokeACP(sharing)`.
+- **`ACPUtils.export(acp)` throws on non-sharing ACPs.** Gate calls on `acp.type === 'sharing'`.
+- **No on-chain ACL change needed.** If your contract already `FHE.allow`'d the issuer, the sharing ACP chain is enough. Don't double-grant.
 
 ## Canonical example
 
-- **Selective disclosure demo — sharing permit scoping.**
+- **Selective disclosure demo — sharing ACP scoping.**
   https://github.com/FhenixProtocol/selective-disclosure-demo
-  → Grep for `createSharing` / `importShared` / `serialize` in the app code to find the canonical call sites and JSON-handoff UX.
+  → Note: older commits may show pre-0.7 `permits` names; use `client.acp.createSharing` / `importShared` / `ACPUtils.export` / `shareOnChain` on `@cofhe/sdk` 1.0.
 
 ## Gotchas
 
-- **The JSON cannot be re-issued.** If Bob loses it before importing, Alice has to `createSharing` again. There is no replay.
-- **The recipient signature happens at import time, in Bob's client.** Bob's wallet pops up on `importShared`. If Bob is a smart account, the same EIP-1271 considerations apply (see `concepts/permit-issuer-gotcha.md`).
-- **Bob's `getActivePermit()` may return either his own self-permit or the imported recipient permit** — they share the active-slot. Use `getPermits()` to enumerate, and `selectActivePermit(hash)` to switch.
-- **The chain still sees Bob calling the threshold-network endpoint.** What it doesn't see is the value or that Alice authorized this specific disclosure. If observer-anonymity of the disclosure act matters, you need additional layering.
-- **Sharing permits do NOT replace on-chain `FHE.allow(ct, X)`** for any address that needs to *write* into the contract using the value. They only authorize off-chain decryption.
+- **`createSharing` does not activate the sharing ACP** (fixed in `0.7.0`) so it won't hijack Alice's own active self-ACP.
+- **The recipient signature happens at import time, in Bob's client.** Bob's wallet pops up on `importShared` / `importFromChain`. If Bob is a smart account, the same EIP-1271 considerations apply (see `concepts/permit-issuer-gotcha.md`).
+- **Avoid overwriting Bob's active self-ACP** — pass `{ activate: false }` to `importShared` / `importFromChain` and pass the imported ACP explicitly via `.withACP(recipientACP)` (or `<CofheACPScope acp={recipientACP}>` in `@cofhe/react`). Use `client.acp.getACPs()` and `client.acp.selectActiveACP(hash)` to manage stored ACPs.
+- **Check share validity without reverting** — `client.acp.checkAccess(recipientACP, handle)` reports `valid`, `expired`, `revoked`, `allowed`, `out-of-scope`, or `issuer-not-allowed`.
+- **Sharing ACPs do NOT replace on-chain `FHE.allow(ct, X)`** for any address that needs to *write* into the contract using the value. They only authorize off-chain decryption.

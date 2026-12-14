@@ -1,32 +1,35 @@
 # Lookup recipes — fhenix-tests
 
-## Find current Foundry mock APIs
+## Find current Foundry plugin & mock APIs
 
-Source of truth: `FhenixProtocol/cofhe-mock-contracts` (the old `cofhe-foundry-mocks` repo is archived). Default branch is `master`.
+Source of truth for `@cofhe/foundry-plugin` (`CofheTest` / `CofheClient`, `createExternal*`, `decryptForTx_withoutACP`) and `@cofhe/mock-contracts` (v1.0) lives in `FhenixProtocol/cofhesdk` (default branch `master`):
 
 ```
-https://github.com/FhenixProtocol/cofhe-mock-contracts
+https://github.com/FhenixProtocol/cofhesdk/tree/master/packages/foundry-plugin
+https://github.com/FhenixProtocol/cofhesdk/tree/master/packages/mock-contracts
 ```
 
-Key files:
+Key files in `packages/foundry-plugin/contracts/`:
 
-- `contracts/CoFheTest.sol` — the abstract `Test` extension your test inherits. Look for `createInEuintXX`, `assertHashValue`, `etchFhenixMocks`, `mockStorage`.
-- `contracts/MockTaskManager.sol` — mock TaskManager (ACL, ciphertext handle storage, op semantics).
-- `contracts/MockZkVerifier.sol` — mock ZK input verification.
-- `contracts/MockQueryDecrypter.sol` — mock decryption-query handler.
-- `contracts/ACL.sol` — mock ACL.
+- `CofheTest.sol` — the Foundry test base contract exposing `mockAddressBook`, mock setup, and `assertHashValue`.
+- `CofheClient.sol` — helpers `createExternalEbool` / `createExternalEuint8..128` / `createExternalEaddress(value, consumingContract)`, `createEuint*sBatch`, `createBaseACP`, `decryptForTx_withoutACP`, `decryptForTx_withACP`.
+- `MockZkVerifierSigner.sol` — `zkVerifyBatchSign(..., contractAddress)`.
 
 Fetch raw:
 
 ```
-WebFetch https://raw.githubusercontent.com/FhenixProtocol/cofhe-mock-contracts/master/contracts/CoFheTest.sol
+WebFetch https://raw.githubusercontent.com/FhenixProtocol/cofhesdk/master/packages/foundry-plugin/contracts/CofheTest.sol
+WebFetch https://raw.githubusercontent.com/FhenixProtocol/cofhesdk/master/packages/foundry-plugin/contracts/CofheClient.sol
 ```
 
 Browse:
 
 ```
-gh api repos/FhenixProtocol/cofhe-mock-contracts/contents/contracts
+gh api repos/FhenixProtocol/cofhesdk/contents/packages/foundry-plugin/contracts
+gh api repos/FhenixProtocol/cofhesdk/contents/packages/mock-contracts/contracts
 ```
+
+(Legacy pre-0.7 standalone repo `FhenixProtocol/cofhe-mock-contracts` used `createInEuintXX`; new projects should use `@cofhe/foundry-plugin` + `@cofhe/mock-contracts` from `cofhesdk`.)
 
 ## Find current Hardhat plugin tasks / API
 
@@ -59,7 +62,7 @@ Real entrypoints to look up:
 | Repo | What to look at |
 |---|---|
 | `cofhe-hardhat-starter` | Complete starter: fixture → `task:cofhe-mocks:deploy` → `createClientWithBatteries` → encrypt → tx → decrypt → assert |
-| `poc-sealed-bid-auction/packages/hardhat/test/` | Decrypt-and-settle test pattern (`allowPublic` + `decryptForTx().withoutPermit()` + `verifyDecryptResult`) |
+| `poc-sealed-bid-auction/packages/hardhat/test/` | Decrypt-and-settle test pattern (`allowPublic` + `decryptForTx().withoutACP()` + `verifyDecryptResult`; pre-0.7 repos show `.withoutPermit()`) |
 | `miniapp-equle/packages/hardhat/test/` | Multi-input encrypt + verify-on-claim pattern |
 | `encrypted-secret-santa/packages/hardhat/test/` | User-contributed entropy + `decryptForView` pattern |
 | `cofhe-mock-contracts/test/` | The mock repo's own tests — minimal usage of `CoFheTest` |
@@ -81,7 +84,8 @@ For the latest published:
 
 ```
 npm view @cofhe/hardhat-plugin version
-npm view @fhenixprotocol/cofhe-mock-contracts version
+npm view @cofhe/foundry-plugin version
+npm view @cofhe/mock-contracts version
 ```
 
 ## Reference docs

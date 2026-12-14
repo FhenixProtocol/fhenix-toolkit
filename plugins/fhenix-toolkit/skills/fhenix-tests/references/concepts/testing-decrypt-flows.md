@@ -8,10 +8,11 @@ CoFHE decryption is SDK-mediated. The legacy on-chain `FHE.decrypt(ct)` + `getDe
 
 ### A. `decryptForView` — UI-only reveal
 
-```
+```typescript
 const ctHash = await contract.balanceOf(user.address);
 const { decryptedValue } = await client
   .decryptForView(ctHash, FheTypes.Uint64)
+  .withACP()
   .execute();
 expect(decryptedValue).to.equal(expected);
 ```
@@ -19,19 +20,19 @@ expect(decryptedValue).to.equal(expected);
 Test must ensure:
 
 1. Contract called `FHE.allow(ct, user)` for the user reading the value.
-2. User has a valid permit (`getOrCreateSelfPermit` was called).
+2. User has a valid ACP (`client.acp.getOrCreateSelfACP` was called).
 3. Result shape is `{ decryptedValue }` — no `signature`.
 
 ### B. `decryptForTx` — client decrypt + on-chain verify
 
-```
+```typescript
 // Contract calls FHE.allowPublic(ct) inside requestSettlement
 await contract.requestSettlement();
 const ctHash = await contract.publicHandle();
 
 // Client decrypts via SDK
 const { decryptedValue, signature } = await client
-  .decryptForTx(ctHash).withoutPermit().execute();
+  .decryptForTx(ctHash).withoutACP().execute();
 
 // Settle by calling back with the proven plaintext
 await contract.finalizeSettlement(decryptedValue, signature);
@@ -40,7 +41,7 @@ await contract.finalizeSettlement(decryptedValue, signature);
 
 Test must ensure:
 
-1. Contract called `FHE.allowPublic(ct)` (for `withoutPermit`) OR `FHE.allow(ct, user)` + permit (for `withPermit`).
+1. Contract called `FHE.allowPublic(ct)` (for `withoutACP`) OR `FHE.allow(ct, user)` + ACP (for `withACP`).
 2. Settlement function calls `FHE.verifyDecryptResult(decryptedValue, signature)` — assert this both succeeds with a valid signature AND reverts with a tampered one.
 
 ## Latency expectations
@@ -51,22 +52,21 @@ Test must ensure:
 
 - **Tampered signature** — call `finalizeSettlement` with a corrupted signature; assert revert.
 - **Wrong `utype`** — call `decryptForView(ct, FheTypes.Uint32)` when the actual type is `Uint64`; assert garbage / revert.
-- **Missing permit** for `decryptForView` — assert rejection.
-- **Missing `FHE.allowPublic`** with `withoutPermit` — assert rejection.
-- **Expired permit** — set expiration to the past; assert rejection.
+- **Missing ACP** for `decryptForView` — assert rejection (`ACPNotFound`).
+- **Missing `FHE.allowPublic`** with `withoutACP` — assert rejection (`NotPubliclyAllowed`).
+- **Expired or revoked ACP** — assert rejection (`ACPExpired` / `ACPRevoked`).
 
 These cover the gotcha-driven test classes; cross-reference with `fhenix-review/references/gotchas.md`.
 
 ## Foundry equivalent
 
-For Foundry mock testing (using `cofhe-mock-contracts`'s `CoFheTest`), the decryption flow resolves synchronously within the block. Assert directly via the mock's plaintext-backed storage rather than orchestrating a fulfill:
+For Foundry mock testing (`@cofhe/foundry-plugin`'s `CofheTest` / `CofheClient`), the decryption flow resolves synchronously within the block. Assert directly via `assertHashValue`, or exercise the decrypt-for-tx helpers (`cofheClient.decryptForTx_withoutACP` / `decryptForTx_withACP`):
 
-```
-import { CoFheTest } from "@fhenixprotocol/cofhe-mock-contracts/CoFheTest.sol";
+```solidity
+import { CofheTest } from "@cofhe/foundry-plugin/contracts/CofheTest.sol";
 
-contract MyTest is Test, CoFheTest {
+contract MyTest is Test, CofheTest {
     function test_settle() public {
-        etchFhenixMocks();
         // ... deploy, drive contract to a state where ct exists ...
 
         // The mock's plaintext-backed storage exposes the value:
@@ -75,12 +75,12 @@ contract MyTest is Test, CoFheTest {
 }
 ```
 
-For the SDK-mediated path (the `decryptForTx` + `finalizeSettlement` round trip), use Pattern B in the Hardhat tests instead — Foundry isn't where you exercise the SDK end-to-end. Look up `assertHashValue`, `mockStorage`, and related helpers in `cofhe-mock-contracts/contracts/CoFheTest.sol` — see `references/lookup-recipes.md`.
+For the SDK-mediated path (the `decryptForTx` + `finalizeSettlement` round trip), use Pattern B in the Hardhat tests instead — Foundry isn't where you exercise the SDK end-to-end. Look up `assertHashValue` and `decryptForTx_*` helpers in `FhenixProtocol/cofhesdk/packages/foundry-plugin/contracts/` — see `references/lookup-recipes.md`.
 
 ## Gotchas
 
 - **`decryptForView` returns `{ decryptedValue }` only**; `decryptForTx` returns `{ decryptedValue, signature }`. Don't destructure `signature` from a view result.
-- **`signature` from `decryptForTx` is opaque bytes** from the threshold network, NOT a wallet signature. Don't confuse with wallet permit signatures.
+- **`signature` from `decryptForTx` is opaque bytes** from the threshold network, NOT a wallet signature. Don't confuse with wallet ACP signatures.
 - **Real testnet runs are slow.** Time-out generously (30s+) and don't chain many in CI.
-- **Mock-only tests miss real ACL enforcement** — re-run ACL-sensitive cases against testnet before claiming coverage.
+- **Mock-only tests miss real threshold-network edge cases** — re-run ACL-sensitive cases against testnet before claiming coverage.
 - **Don't poll after `execute()`** — the `await` IS the wait. The legacy `getDecryptResultSafe` poll loop doesn't exist anymore.

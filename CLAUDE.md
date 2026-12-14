@@ -9,9 +9,9 @@ The skills are designed to activate from file context — Claude shouldn't need 
 | Task | Skill | Trigger surface |
 |---|---|---|
 | Writing a confidential contract | `fhenix-contracts` | Solidity file imports `@fhenixprotocol/cofhe-contracts/FHE.sol`; uses `euint*` / `ebool` / `eaddress` types |
-| Encrypting inputs, decrypting outputs, managing permits in app code | `fhenix-sdk` | TypeScript file imports `@cofhe/sdk` or any subpath (`/adapters`, `/permits`, `/web`, `/node`); hooks like `useCofhe*` |
+| Encrypting inputs, decrypting outputs, managing ACPs in app code | `fhenix-sdk` | TypeScript file imports `@cofhe/sdk` or any subpath (`/adapters`, `/acps`, `/web`, `/node`); hooks like `useCofhe*` |
 | Reviewing or auditing FHE code | `fhenix-review` | PR-review prompts ("audit this", "is this safe", "look over my FHE code"); `gh pr view` output; diffs touching FHE.sol or `@cofhe/sdk` |
-| Writing tests for FHE code | `fhenix-tests` | `.test.ts` / `.t.sol` files importing FHE.sol, `@cofhe/sdk`, `@cofhe/hardhat-plugin`, or `@fhenixprotocol/cofhe-mock-contracts`; files under `tests/contracts/` |
+| Writing tests for FHE code | `fhenix-tests` | `.test.ts` / `.t.sol` files importing FHE.sol, `@cofhe/sdk`, `@cofhe/hardhat-plugin`, `@cofhe/foundry-plugin`, or `@cofhe/mock-contracts`; files under `tests/contracts/` |
 
 ## How the skills work together
 
@@ -19,7 +19,7 @@ Skills are **additive, not exclusive.** A test file that imports both FHE.sol an
 
 - `fhenix-contracts` and `fhenix-sdk` are *authoring* skills — they teach the right patterns.
 - `fhenix-review` is an *audit lens* on top of the authoring skills. It activates when the task is review (PR diff, "is this safe"), not when writing fresh code.
-- `fhenix-tests` is its own track — testing has different patterns (mocks vs plugin, deterministic seeds, multi-permit fixtures) that don't apply to authoring or review.
+- `fhenix-tests` is its own track — testing has different patterns (mocks vs plugin, deterministic seeds, multi-ACP fixtures) that don't apply to authoring or review.
 - The `fhe-reviewer` subagent is invoked by `fhenix-review` (or directly) for deep audit passes. Use it when the diff is >200 LOC of FHE code or the merge is security-sensitive.
 
 ## When to invoke explicitly

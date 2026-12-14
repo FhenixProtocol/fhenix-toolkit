@@ -60,14 +60,16 @@ describe("Counter", function () {
   it("encrypts, submits, decrypts", async () => {
     const { counter, client } = await loadFixture(deployFixture);
 
-    const [enc] = await client
+    const [hash, proof] = await client
       .encryptInputs([Encryptable.uint64(42n)])
+      .setConsumingContract(await counter.getAddress())
       .execute();
-    await counter.submit(enc);
+    await counter.submit(hash, proof);
 
     const ctHash = await counter.value();
     const { decryptedValue } = await client
       .decryptForView(ctHash, FheTypes.Uint64)
+      .withACP()
       .execute();
     expect(decryptedValue).to.equal(42n);
   });

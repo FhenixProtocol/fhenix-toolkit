@@ -54,7 +54,7 @@ gh api repos/FhenixProtocol/cofhe-contracts/contents/contracts/internal
 
 Cross-reference against the example repos:
 
-- Auction settle (allowPublic + withoutPermit): [poc-sealed-bid-auction](https://github.com/FhenixProtocol/poc-sealed-bid-auction)
+- Auction settle (allowPublic + withoutACP): [poc-sealed-bid-auction](https://github.com/FhenixProtocol/poc-sealed-bid-auction)
 - Branchless winner update: same repo, function `bid()`
 - FHERC20 balance-bounded transfer: [marronjo/fhe-hooks](https://github.com/marronjo/fhe-hooks)
 - User-entropy randomness: [encrypted-secret-santa](https://github.com/FhenixProtocol/encrypted-secret-santa)

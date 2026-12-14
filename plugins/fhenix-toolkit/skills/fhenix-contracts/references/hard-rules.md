@@ -53,7 +53,7 @@ Use the operator pattern instead: `setOperator(operator, until)` + `isOperator(.
 
 ## Rule 5: `trivialEncrypt` exposes plaintext
 
-`FHE.asEuintXX(<literal>)` calls `trivialEncrypt(literal, ...)` under the hood. The literal travels through calldata in cleartext. Only safe for constants you don't mind revealing (loop bounds, sentinels). For user-supplied secret values, the user must encrypt off-chain and pass an `InEuintXX`.
+`FHE.asEuintXX(<literal>)` calls `trivialEncrypt(literal, ...)` under the hood. The literal travels through calldata in cleartext. Only safe for constants you don't mind revealing (loop bounds, sentinels). For user-supplied secret values, the user must encrypt off-chain and pass an `externalEuintXX` handle paired with its `bytes` proof (verified via `FHE.asEuintXX(inHash, proof)`).
 
 ## Rule 6: Confidentiality is not anonymity
 

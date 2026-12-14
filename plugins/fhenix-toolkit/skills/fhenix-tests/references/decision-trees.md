@@ -30,21 +30,22 @@ Are you testing async decrypt latency?
 ├── Yes  →  Testnet (mocks resolve fast; latency only realistic on testnet)
 └── No   →  Mocks fine
 
-Are you testing the threshold network's permit/ACL enforcement?
+Are you testing the threshold network's ACP/ACL enforcement?
 ├── Yes  →  Testnet (mocks may simplify these checks)
 └── No   →  Mocks fine
 ```
 
-## Test fixture for InEuintXX inputs
+## Test fixture for `externalEuintXX` + `proof` inputs
 
 ```
 Do you have the SDK installed and a wallet client available?
 ├── Yes  →  Use the SDK directly:
-│           client.encryptInputs([Encryptable.uintN(value)]).execute()
+│           client.encryptInputs([Encryptable.uintN(value)]).setConsumingContract(contractAddr).execute()
+│           → returns [hash, proof]
 │
 └── No   →  Use the test framework's helper:
-            - Foundry mocks ship helpers to fabricate fake InEuintXX
-            - Hardhat plugin exposes mock-only encryption taskhelpers
+            - @cofhe/foundry-plugin ships `createExternalEuintXX(value, consumingContract)` / `createEuintXXsBatch`
+            - Hardhat plugin exposes mock-backed SDK encryption via `hre.cofhe.createClientWithBatteries`
 ```
 
 ## When a test passes locally but fails on CI

@@ -6,33 +6,33 @@
 Does the user need to call a contract function using this value?
 ├── Yes  →  decryptForTx
 │           ├── Is the value FHE.allowPublic'd on-chain?
-│           │   ├── Yes  →  decryptForTx(ctHash).withoutPermit().execute()
-│           │   └── No   →  decryptForTx(ctHash).withPermit().execute()
-│           │              (getOrCreateSelfPermit first if no permit)
+│           │   ├── Yes  →  decryptForTx(ctHash).withoutACP().execute()
+│           │   └── No   →  decryptForTx(ctHash).withACP().execute()
+│           │              (getOrCreateSelfACP first if no ACP)
 │           └── Returns { decryptedValue, signature }
 │              Contract calls FHE.verifyDecryptResult(decryptedValue, signature)
 │
-└── No   →  decryptForView(ctHash, FheTypes.<type>).execute()
-            Requires a permit (getOrCreateSelfPermit if none)
+└── No   →  decryptForView(ctHash, FheTypes.<type>).withACP().execute()
+            Requires an ACP (getOrCreateSelfACP if none)
             Returns { decryptedValue } only
 ```
 
-## Permit creation: which API call?
+## ACP creation: which API call?
 
 ```
-Do you already have a valid cached permit?
-├── Yes  →  client.permits.getActivePermit()
+Do you already have a valid cached ACP?
+├── Yes  →  client.acp.getActiveACP()
 └── No   →  Are you generating once and forgetting (most apps)?
-            ├── Yes  →  client.permits.getOrCreateSelfPermit(undefined, undefined, {issuer, name, expiration})
-            └── No, recreate every time   →  Use PermitUtils.createSelf or the low-level API — verify shape via lookup recipes
+            ├── Yes  →  client.acp.getOrCreateSelfACP(undefined, undefined, {issuer, name, expiration})
+            └── No, recreate every time   →  client.acp.createSelf(...) or ACPUtils.createSelf(...) — verify shape via lookup recipes
 ```
 
-## Permit name scoping: app-wide or per-cycle?
+## ACP name scoping: app-wide or per-cycle?
 
 ```
 Does the encrypted state cycle (per-game, per-auction, per-round)?
 ├── Yes  →  Name per-cycle:    name: `myapp-${gameId}`
-│           Why: stale permits from previous rounds will fail silently
+│           Why: stale ACPs from previous rounds will fail
 └── No   →  App-wide name:      name: 'myapp'
 ```
 
@@ -40,11 +40,11 @@ Does the encrypted state cycle (per-game, per-auction, per-round)?
 
 | Off-chain SDK call | Requires on-chain `allow*` |
 |---|---|
-| `decryptForView(...).execute()` | `FHE.allow(ct, user)` + valid permit |
-| `decryptForTx(...).withPermit().execute()` | `FHE.allow(ct, user)` (the permit binds the user) |
-| `decryptForTx(...).withoutPermit().execute()` | `FHE.allowPublic(ct)` |
+| `decryptForView(...).withACP().execute()` | `FHE.allow(ct, user)` + valid ACP |
+| `decryptForTx(...).withACP().execute()` | `FHE.allow(ct, user)` (the ACP binds the user) |
+| `decryptForTx(...).withoutACP().execute()` | `FHE.allowPublic(ct)` |
 
-Pairing wrong → silent rejection by the threshold network.
+Pairing wrong → rejection by the threshold network (`ACPDenied` / `NotPubliclyAllowed`).
 
 ## SSR strategy: which framework?
 

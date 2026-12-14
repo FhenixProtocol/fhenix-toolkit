@@ -18,7 +18,7 @@ Will another contract need this handle on-chain (cross-contract op)?
 └── No   →  skip
 
 Will the handle be revealed as part of settlement / claim?
-├── Yes  →  FHE.allowPublic(ct), then off-chain decryptForTx().withoutPermit(),
+├── Yes  →  FHE.allowPublic(ct), then off-chain decryptForTx().withoutACP(),
 │           then on-chain FHE.verifyDecryptResult(plaintext, signature) in the follow-up tx
 └── No   →  consider client-side decryptForView only
 ```
@@ -35,9 +35,9 @@ Common combinations:
 ```
 Does the user need an on-chain follow-up call using the value?
 ├── Yes  →  CLIENT DECRYPTS + CONTRACT VERIFIES
-│           Off-chain: decryptForTx(ctHash).withPermit().execute()
+│           Off-chain: decryptForTx(ctHash).withACP().execute()
 │                      → { decryptedValue, signature }
-│                      OR decryptForTx(...).withoutPermit() if FHE.allowPublic was called
+│                      OR decryptForTx(...).withoutACP() if FHE.allowPublic was called
 │           On-chain: FHE.verifyDecryptResult(plaintext, signature) inside the follow-up function
 │
 └── No   →  CLIENT-SIDE REVEAL ONLY
@@ -47,7 +47,7 @@ Does the user need an on-chain follow-up call using the value?
 
 Real-world picks:
 
-- **Auction settlement** — client decrypt + on-chain verify: contract calls `FHE.allowPublic`, client calls `decryptForTx(...).withoutPermit()`, settlement tx calls `FHE.verifyDecryptResult`.
+- **Auction settlement** — client decrypt + on-chain verify: contract calls `FHE.allowPublic`, client calls `decryptForTx(...).withoutACP()`, settlement tx calls `FHE.verifyDecryptResult`.
 - **Equle claim-victory** — client decrypt + on-chain verify (user proves they won; contract validates the signature).
 - **Secret Santa target reveal** — client-side `decryptForView` only (UI shows the gift target; never on-chain).
 

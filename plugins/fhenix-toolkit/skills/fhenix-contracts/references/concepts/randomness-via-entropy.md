@@ -8,8 +8,8 @@
 
 ```
 Each joiner contributes encrypted entropy:
-  function join(InEuint32 userEntropy) external {
-    euint32 contribution = FHE.asEuint32(userEntropy);
+  function join(externalEuint32 userEntropy, bytes calldata proof) external {
+    euint32 contribution = FHE.asEuint32(userEntropy, proof);
     game.entropy = FHE.xor(game.entropy, contribution);
     FHE.allowThis(game.entropy);
   }
